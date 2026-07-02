@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PitchReport Cricket — Live Scores, Schedules &amp; Stats</title>
+<meta name="description" content="Live cricket scores, match schedules, full scorecards, points tables, and player stats — updated automatically.">
+
+<!--
+  =====================================================================
+  PitchReport Cricket — single-file build
+  =====================================================================
+  IMPORTANT SECURITY NOTE:
+  This is a static HTML file with no backend, so the CricketData
+  (cricapi.com) API key below is embedded directly in client-side
+  JavaScript and is visible to anyone who views the page source or
+  opens devtools. That's an unavoidable tradeoff of a pure static-HTML
+  approach — there's no server here to keep it secret on.
+
+  If this ever needs a hidden key (e.g. a paid API tier, or a key you
+  don't want scraped/rate-limited by others), the fix is a small proxy:
+  one serverless function (Vercel/Netlify/Cloudflare Worker) that holds
+  the real key and this page calls THAT endpoint instead of cricapi.com
+  directly. Everything else in this file stays the same.
+
+  Also note: CricketData has no news feed or ICC/IPL points-table
+  endpoint, so News and Points Table are admin-editable sections
+  (stored in the visitor's own browser via localStorage) rather than
+  invented data. See the "Admin" section below for details.
+  =====================================================================
+-->
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  /* ============================= THEME ============================= */
+  :root{
+    --black:#05070d;
+    --navy:#0b1220;
+    --navy-light:#111c33;
+    --blue:#1447e6;
+    --blue-light:#5b8def;
+    --orange:#ff6a1a;
+    --orange-light:#ff9757;
+
+    --bg:#05070d;
+    --fg:#f4f6fb;
+    --surface:#0b1220;
+    --surface-muted:#111c33;
+    --border:rgba(255,255,255,0.08);
+    --shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  html[data-theme="light"]{
+    --bg:#f6f7fb;
+    --fg:#0b1220;
+    --surface:#ffffff;
+    --surface-muted:#eef1f7;
+    --border:#e2e6ef;
+    --shadow: 0 10px 30px rgba(20,30,60,0.08);
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--fg);
+    font-family:'Inter',system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    transition:background-color .2s ease,color .2s ease;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+  }
+  h1,h2,h3,h4,.font-display{font-family:'Rajdhani',sans-serif;font-weight:700;}
+  a{color:inherit;text-decoration:none;}
+  button{font-family:inherit;cursor:pointer;}
+  input,textarea,select{font-family:inherit;}
+  img{max-width:100%;display:block;}
+
+  ::-webkit-scrollbar{width:10px;height:10px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:var(--orange);opacity:.6;border-radius:999px;}
+
+  .wrap{max-width:1200px;margin:0 auto;padding:0 20px;}
+  .card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:18px;
+  }
+  .muted{color:color-mix(in srgb, var(--fg) 60%, transparent);}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;
+    border-radius:999px;padding:11px 22px;font-weight:600;font-size:14px;
+    border:1px solid transparent;transition:transform .15s ease, opacity .15s ease, border-color .15s ease;
+  }
+  .btn:hover{transform:translateY(-1px);}
+  .btn-orange{background:var(--orange);color:var(--black);}
+  .btn-orange:hover{background:var(--orange-light);}
+  .btn-outline{border-color:var(--border);color:var(--fg);}
+  .btn-outline:hover{border-color:var(--orange);}
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;
+    text-transform:uppercase;letter-spacing:.03em;border:1px solid transparent;
+  }
+  .badge-live{background:rgba(255,106,26,.15);color:var(--orange);border-color:rgba(255,106,26,.4);}
+  .badge-upcoming{background:rgba(20,71,230,.15);color:var(--blue-light);border-color:rgba(20,71,230,.4);}
+  .badge-completed{background:rgba(255,255,255,.06);color:color-mix(in srgb, var(--fg) 55%, transparent);border-color:var(--border);}
+  .dot-live{position:relative;width:7px;height:7px;border-radius:50%;background:var(--orange);display:inline-block;}
+  .dot-live::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--orange);animation:ping 1.4s cubic-bezier(0,0,.2,1) infinite;}
+  @keyframes ping{0%{transform:scale(1);opacity:.7;}100%{transform:scale(2.4);opacity:0;}}
+
+  /* ============================= NAV ============================= */
+  header.site{
+    position:sticky;top:0;z-index:50;
+    background:color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--border);
+  }
+  .nav-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;}
+  .logo{display:flex;align-items:center;gap:9px;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:20px;white-space:nowrap;}
+  .logo-badge{width:32px;height:32px;border-radius:9px;background:var(--orange);color:var(--black);display:flex;align-items:center;justify-content:center;font-weight:700;}
+  .logo .accent{color:var(--orange);}
+  nav.links{display:none;gap:22px;}
+  nav.links a{font-size:14px;font-weight:500;color:color-mix(in srgb, var(--fg) 72%, transparent);transition:color .15s ease;}
+  nav.links a:hover,nav.links a.active{color:var(--orange);}
+  @media(min-width:1050px){nav.links{display:flex;}}
+
+  .nav-tools{display:flex;align-items:center;gap:10px;}
+  .search-box{position:relative;display:none;}
+  @media(min-width:820px){.search-box{display:block;}}
+  .search-box input{
+    width:230px;padding:9px 14px 9px 34px;border-radius:999px;
+    border:1px solid var(--border);background:var(--surface-muted);color:var(--fg);font-size:13px;outline:none;
+  }
+  .search-box input:focus{border-color:rgba(255,106,26,.5);}
+  .search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);opacity:.45;}
+  .icon-btn{
+    width:36px;height:36px;border-radius:50%;border:1px solid var(--border);
+    background:var(--surface-muted);display:flex;align-items:center;justify-content:center;color:var(--fg);
+    position:relative;transition:border-color .15s ease,color .15s ease;
+  }
+  .icon-btn:hover{border-color:rgba(255,106,26,.5);color:var(--orange);}
+  .bell-count{
+    position:absolute;top:-4px;right:-4px;background:var(--orange);color:var(--black);
+    font-size:10px;font-weight:700;min-width:16px;height:16px;border-radius:999px;
+    display:flex;align-items:center;justify-content:center;padding:0 3px;
+  }
+  #mobileToggle{display:flex;}
+  @media(min-width:1050px){#mobileToggle{display:none;}}
+  #mobileMenu{display:none;border-top:1px solid var(--border);}
+  #mobileMenu.open{display:block;}
+  #mobileMenu a{display:block;padding:11px 20px;font-size:14px;font-weight:500;border-bottom:1px solid var(--border);}
+  #mobileMenu .search-box{display:block;margin:12px 20px;}
+  #mobileMenu .search-box input{width:100%;}
+
+  /* ============================= HERO ============================= */
+  .hero{
+    position:relative;overflow:hidden;
+    background:radial-gradient(circle at 18% 15%, rgba(255,106,26,.28), transparent 42%),
+               radial-gradient(circle at 82% 0%, rgba(20,71,230,.35), transparent 46%),
+               linear-gradient(160deg,var(--black),var(--navy) 60%,var(--black));
+    border-bottom:1px solid var(--border);
+    padding:64px 0 56px;
+  }
+  .hero-grid{display:grid;gap:36px;align-items:center;}
+  @media(min-width:960px){.hero-grid{grid-template-columns:1fr 1fr;}}
+  .hero-eyebrow{
+    display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
+    background:rgba(255,106,26,.12);border:1px solid rgba(255,106,26,.35);color:var(--orange);
+    font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;
+  }
+  .hero h1{color:#fff;font-size:clamp(34px,5vw,58px);line-height:1.05;margin:18px 0 14px;}
+  .hero p{color:rgba(255,255,255,.68);max-width:480px;font-size:16px;margin:0 0 26px;}
+  .hero-cta{display:flex;gap:12px;flex-wrap:wrap;}
+  .featured-card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:24px;backdrop-filter:blur(6px);}
+  .featured-card .team-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;color:#fff;}
+  .featured-card .team-name{font-size:18px;font-weight:600;}
+  .featured-card .team-score{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:19px;}
+
+  /* ============================= SECTIONS / GRID ============================= */
+  .section{padding:48px 0;}
+  .section-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:24px;}
+  .section-head h2{font-size:26px;margin:0 0 4px;}
+  .section-head .view-all{font-size:13px;font-weight:600;color:var(--orange);white-space:nowrap;}
+  .grid{display:grid;gap:16px;grid-template-columns:1fr;}
+  @media(min-width:700px){.grid{grid-template-columns:1fr 1fr;}}
+  @media(min-width:1050px){.grid{grid-template-columns:1fr 1fr 1fr;}}
+
+  /* ============================= MATCH CARD ============================= */
+  .match-card{
+    padding:18px;display:flex;flex-direction:column;gap:14px;cursor:pointer;
+    transition:transform .2s ease, border-color .2s ease, opacity .5s ease, translate .5s ease;
+    opacity:0;translate:0 14px;
+  }
+  .match-card.in{opacity:1;translate:0 0;}
+  .match-card:hover{transform:translateY(-3px);border-color:rgba(255,106,26,.4);}
+  .match-card .top-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:color-mix(in srgb, var(--fg) 55%, transparent);}
+  .team-line{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+  .team-id{display:flex;align-items:center;gap:8px;min-width:0;}
+  .team-logo{width:26px;height:26px;border-radius:50%;background:var(--surface-muted);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;overflow:hidden;flex-shrink:0;}
+  .team-logo img{width:100%;height:100%;object-fit:cover;}
+  .team-nm{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .team-sc{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:14px;white-space:nowrap;}
+  .card-bottom{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;}
+  .card-bottom p{font-size:12px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .card-actions{display:flex;gap:6px;flex-shrink:0;}
+  .mini-btn{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;background:transparent;color:color-mix(in srgb, var(--fg) 60%, transparent);}
+  .mini-btn:hover{border-color:rgba(255,106,26,.5);color:var(--orange);}
+  .mini-btn.active{border-color:rgba(255,106,26,.6);color:var(--orange);background:rgba(255,106,26,.12);}
+
+  /* skeleton */
+  .skel{position:relative;overflow:hidden;background:var(--surface-muted);border-radius:8px;}
+  .skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent);animation:shimmer 1.5s infinite;}
+  @keyframes shimmer{100%{transform:translateX(100%);}}
+  .empty-note{padding:22px;font-size:14px;color:color-mix(in srgb, var(--fg) 55%, transparent);}
+
+  /* ============================= VIEWS / ROUTING ============================= */
+  .view{display:none;}
+  .view.active{display:block;}
+
+  /* tabs */
+  .tabbar{display:inline-flex;gap:4px;padding:4px;border-radius:999px;border:1px solid var(--border);background:var(--surface-muted);flex-wrap:wrap;}
+  .tabbar button{padding:8px 16px;border-radius:999px;border:none;background:transparent;color:color-mix(in srgb, var(--fg) 60%, transparent);font-size:13px;font-weight:600;}
+  .tabbar button.active{background:var(--orange);color:var(--black);}
+
+  .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+  @media(min-width:640px){.stat-grid{grid-template-columns:repeat(4,1fr);}}
+  .stat-box{background:var(--surface-muted);border-radius:12px;padding:12px;}
+  .stat-box .lbl{font-size:11px;text-transform:uppercase;color:color-mix(in srgb, var(--fg) 50%, transparent);}
+  .stat-box .val{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:17px;margin-top:2px;}
+
+  table.sc{width:100%;border-collapse:collapse;font-size:13px;}
+  table.sc th{text-align:left;font-size:11px;text-transform:uppercase;color:color-mix(in srgb, var(--fg) 50%, transparent);padding:8px 10px;border-bottom:1px solid var(--border);}
+  table.sc td{padding:9px 10px;border-bottom:1px solid var(--border);}
+  table.sc tr:last-child td{border-bottom:none;}
+  .num{text-align:right;font-variant-numeric:tabular-nums;}
+
+  .info-row{display:flex;gap:10px;padding:14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);}
+  .info-row .lbl{font-size:11px;text-transform:uppercase;color:color-mix(in srgb, var(--fg) 50%, transparent);}
+  .info-row .val{font-size:14px;font-weight:500;margin-top:2px;}
+
+  .timeline{list-style:none;margin:0;padding:0 0 0 22px;border-left:1px solid var(--border);position:relative;}
+  .timeline li{position:relative;padding-bottom:22px;}
+  .timeline li::before{content:"";position:absolute;left:-27px;top:4px;width:11px;height:11px;border-radius:50%;background:var(--blue);border:2px solid var(--bg);}
+  .timeline li.hl::before{background:var(--orange);}
+  .timeline .t-label{font-size:14px;font-weight:600;}
+  .timeline .t-detail{font-size:12px;color:color-mix(in srgb, var(--fg) 55%, transparent);}
+
+  input[type=text],input[type=password],input[type=url],input[type=number],textarea,select{
+    width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--border);
+    background:var(--surface-muted);color:var(--fg);font-size:14px;outline:none;
+  }
+  input:focus,textarea:focus,select:focus{border-color:rgba(255,106,26,.5);}
+  label{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;color:color-mix(in srgb, var(--fg) 55%, transparent);display:block;margin-bottom:6px;}
+  .field{margin-bottom:16px;}
+
+  .news-card{overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:border-color .2s ease,transform .2s ease;}
+  .news-card:hover{border-color:rgba(255,106,26,.4);transform:translateY(-3px);}
+  .news-img{height:160px;background:var(--surface-muted);position:relative;display:flex;align-items:center;justify-content:center;}
+  .news-img img{width:100%;height:100%;object-fit:cover;}
+  .news-cat{position:absolute;top:10px;left:10px;background:var(--orange);color:var(--black);font-size:10px;font-weight:700;text-transform:uppercase;padding:4px 10px;border-radius:999px;}
+  .news-body{padding:16px;display:flex;flex-direction:column;gap:6px;flex:1;}
+
+  .points-table{width:100%;border-collapse:collapse;font-size:13px;}
+  .points-table th{text-align:left;padding:10px;font-size:11px;text-transform:uppercase;color:color-mix(in srgb, var(--fg) 50%, transparent);border-bottom:1px solid var(--border);}
+  .points-table td{padding:10px;border-bottom:1px solid var(--border);}
+  .points-table tr:hover td{background:var(--surface-muted);}
+
+  .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:200;display:none;align-items:flex-start;justify-content:center;overflow-y:auto;padding:40px 16px;}
+  .modal-backdrop.open{display:flex;}
+  .modal{background:var(--surface);border:1px solid var(--border);border-radius:18px;max-width:560px;width:100%;padding:26px;position:relative;box-shadow:var(--shadow);}
+  .modal-close{position:absolute;top:16px;right:16px;width:30px;height:30px;border-radius:50%;border:1px solid var(--border);background:var(--surface-muted);display:flex;align-items:center;justify-content:center;}
+
+  .toast{
+    position:fixed;bottom:20px;right:20px;z-index:300;max-width:320px;
+    background:var(--surface);border:1px solid rgba(255,106,26,.4);border-radius:16px;
+    padding:14px;display:flex;gap:12px;align-items:flex-start;box-shadow:var(--shadow);
+    transform:translateY(20px);opacity:0;transition:transform .25s ease,opacity .25s ease;pointer-events:none;
+  }
+  .toast.show{transform:translateY(0);opacity:1;pointer-events:auto;}
+
+  footer.site{margin-top:60px;border-top:1px solid var(--border);background:var(--surface);}
+  .footer-grid{display:grid;gap:32px;grid-template-columns:1fr;padding:48px 0 28px;}
+  @media(min-width:700px){.footer-grid{grid-template-columns:2fr 1fr 1fr 1fr;}}
+  .footer-grid h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:color-mix(in srgb, var(--fg) 50%, transparent);margin:0 0 12px;}
+  .footer-grid ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px;}
+  .footer-grid ul a:hover{color:var(--orange);}
+  .footer-bottom{border-top:1px solid var(--border);padding:18px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;font-size:12px;color:color-mix(in srgb, var(--fg) 50%, transparent);}
+  .insta-link{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);padding:7px 14px;border-radius:999px;font-size:13px;width:fit-content;}
+  .insta-link:hover{border-color:var(--orange);color:var(--orange);}
+
+  .admin-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:22px;}
+  .lock-note{font-size:12px;padding:12px 14px;border-radius:12px;background:rgba(255,106,26,.08);border:1px solid rgba(255,106,26,.25);color:var(--orange-light);}
+</style>
+</head>
+<body>
+
+<!-- ============================= HEADER ============================= -->
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="#/" class="logo" onclick="navigate('/');return false;">
+      <span class="logo-badge">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-8.49a6 6 0 0 0 0 8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+      </span>
+      PitchReport <span class="accent">Cricket</span>
+    </a>
+
+    <nav class="links">
+      <a href="#/" onclick="navigate('/');return false;" data-nav="/">Home</a>
+      <a href="#/live" onclick="navigate('/live');return false;" data-nav="/live">Live</a>
+      <a href="#/schedule" onclick="navigate('/schedule');return false;" data-nav="/schedule">Schedule</a>
+      <a href="#/points" onclick="navigate('/points');return false;" data-nav="/points">Points Table</a>
+      <a href="#/players" onclick="navigate('/players');return false;" data-nav="/players">Players</a>
+      <a href="#/teams" onclick="navigate('/teams');return false;" data-nav="/teams">Teams</a>
+      <a href="#/news" onclick="navigate('/news');return false;" data-nav="/news">News</a>
+    </nav>
+
+    <div class="nav-tools">
+      <form class="search-box" onsubmit="event.preventDefault();doSearch(this.q.value);">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input name="q" type="text" placeholder="Search players, teams, matches...">
+      </form>
+      <button class="icon-btn" onclick="toggleNotifPanel()" aria-label="Notifications">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span id="bellCount" class="bell-count" style="display:none;">0</span>
+      </button>
+      <button class="icon-btn" onclick="toggleTheme()" id="themeBtn" aria-label="Toggle theme"></button>
+      <button class="icon-btn" id="mobileToggle" onclick="toggleMobileMenu()" aria-label="Menu">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div id="mobileMenu">
+    <form class="search-box" onsubmit="event.preventDefault();doSearch(this.q.value);toggleMobileMenu();">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input name="q" type="text" placeholder="Search players, teams, matches...">
+    </form>
+    <a href="#/" onclick="navigate('/');toggleMobileMenu();return false;">Home</a>
+    <a href="#/live" onclick="navigate('/live');toggleMobileMenu();return false;">Live</a>
+    <a href="#/schedule" onclick="navigate('/schedule');toggleMobileMenu();return false;">Schedule</a>
+    <a href="#/points" onclick="navigate('/points');toggleMobileMenu();return false;">Points Table</a>
+    <a href="#/players" onclick="navigate('/players');toggleMobileMenu();return false;">Players</a>
+    <a href="#/teams" onclick="navigate('/teams');toggleMobileMenu();return false;">Teams</a>
+    <a href="#/news" onclick="navigate('/news');toggleMobileMenu();return false;">News</a>
+    <a href="#/admin" onclick="navigate('/admin');toggleMobileMenu();return false;">Admin</a>
+  </div>
+</header>
+
+<!-- ============================= NOTIFICATION PANEL ============================= -->
+<div id="notifPanel" class="card" style="position:fixed;top:66px;right:16px;width:300px;max-height:360px;overflow-y:auto;z-index:150;display:none;padding:8px;box-shadow:0 20px 40px rgba(0,0,0,.4);"></div>
+
+<main id="app">
+
+  <!-- ============================= HOME ============================= -->
+  <div class="view" id="view-home">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="hero-eyebrow">
+            <span class="dot-live"></span> Live &amp; automatically updated
+          </span>
+          <h1 id="bannerHeadline">Every Run. Every Wicket. Every Match.</h1>
+          <p id="bannerSub">Live scores, schedules, full scorecards, and stats — pulled straight from the pitch, updated automatically.</p>
+          <div class="hero-cta">
+            <a href="#/live" class="btn btn-orange" onclick="navigate('/live');return false;">Watch Live Scores</a>
+            <a href="#/schedule" class="btn btn-outline" style="color:#fff;border-color:rgba(255,255,255,.25);" onclick="navigate('/schedule');return false;">View Schedule</a>
+          </div>
+        </div>
+        <div id="heroFeatured"><div class="featured-card"><div class="skel" style="height:140px;"></div></div></div>
+      </div>
+    </section>
+
+    <section class="section wrap">
+      <div class="section-head">
+        <div><h2>Live Matches</h2><p class="muted" style="margin:0;font-size:13px;">Auto-updates every 20 seconds</p></div>
+        <a href="#/live" class="view-all" onclick="navigate('/live');return false;">View all →</a>
+      </div>
+      <div id="homeLive" class="grid"></div>
+    </section>
+
+    <section class="section wrap">
+      <div class="section-head">
+        <div><h2>Upcoming Matches</h2><p class="muted" style="margin:0;font-size:13px;">Fixtures ready to go</p></div>
+        <a href="#/schedule" class="view-all" onclick="navigate('/schedule');return false;">View all →</a>
+      </div>
+      <div id="homeUpcoming" class="grid"></div>
+    </section>
+
+    <section class="section wrap">
+      <div class="section-head">
+        <div><h2>Recent Results</h2><p class="muted" style="margin:0;font-size:13px;">Final scores from finished matches</p></div>
+        <a href="#/schedule" class="view-all" onclick="navigate('/schedule');return false;">View all →</a>
+      </div>
+      <div id="homeResults" class="grid"></div>
+    </section>
+
+    <section class="section wrap">
+      <div class="section-head">
+        <div><h2>Trending News</h2><p class="muted" style="margin:0;font-size:13px;">Latest from the desk</p></div>
+        <a href="#/news" class="view-all" onclick="navigate('/news');return false;">View all →</a>
+      </div>
+      <div id="homeNews" class="grid"></div>
+    </section>
+  </div>
+
+  <!-- ============================= LIVE ============================= -->
+  <div class="view wrap section" id="view-live">
+    <div class="section-head"><h2>Live Matches</h2></div>
+    <div id="liveGrid" class="grid"></div>
+  </div>
+
+  <!-- ============================= SCHEDULE ============================= -->
+  <div class="view wrap section" id="view-schedule">
+    <div class="section-head"><h2>Schedule</h2></div>
+    <div class="tabbar" id="schedTabs" style="margin-bottom:22px;">
+      <button data-tab="today" class="active" onclick="setSchedTab('today')">Today</button>
+      <button data-tab="tomorrow" onclick="setSchedTab('tomorrow')">Tomorrow</button>
+      <button data-tab="upcoming" onclick="setSchedTab('upcoming')">Upcoming</button>
+      <button data-tab="results" onclick="setSchedTab('results')">Results</button>
+      <button data-tab="calendar" onclick="setSchedTab('calendar')">Calendar</button>
+    </div>
+    <div id="schedContent" class="grid"></div>
+    <div id="schedLoadMoreWrap" style="text-align:center;margin-top:24px;"></div>
+  </div>
+
+  <!-- ============================= MATCH DETAIL ============================= -->
+  <div class="view wrap section" id="view-match">
+    <div id="matchDetail"></div>
+  </div>
+
+  <!-- ============================= POINTS TABLE ============================= -->
+  <div class="view wrap section" id="view-points">
+    <div class="admin-bar">
+      <h2 style="margin:0;">Points Table</h2>
+      <button class="btn btn-outline" onclick="openAdminGate('points')">Manage tables</button>
+    </div>
+    <p class="lock-note">CricketData's API doesn't provide ICC/IPL/WPL points tables directly, so these are curated by the site admin rather than shown as invented data. Add a tournament from the Admin area.</p>
+    <div id="pointsContent"></div>
+  </div>
+
+  <!-- ============================= PLAYERS ============================= -->
+  <div class="view wrap section" id="view-players">
+    <div class="section-head"><h2>Players</h2></div>
+    <form onsubmit="event.preventDefault();searchPlayersUI(this.q.value);" style="max-width:420px;margin-bottom:24px;">
+      <input type="text" name="q" placeholder="Search for a player by name...">
+    </form>
+    <div id="playersResults" class="grid"></div>
+  </div>
+
+  <!-- ============================= PLAYER DETAIL ============================= -->
+  <div class="view wrap section" id="view-player">
+    <div id="playerDetail"></div>
+  </div>
+
+  <!-- ============================= TEAMS ============================= -->
+  <div class="view wrap section" id="view-teams">
+    <div class="section-head"><h2>Teams</h2></div>
+    <form onsubmit="event.preventDefault();searchTeamsUI(this.q.value);" style="max-width:420px;margin-bottom:24px;">
+      <input type="text" name="q" placeholder="Search for a team / country...">
+    </form>
+    <div id="teamsResults" class="grid"></div>
+  </div>
+
+  <!-- ============================= TEAM DETAIL ============================= -->
+  <div class="view wrap section" id="view-team">
+    <div id="teamDetail"></div>
+  </div>
+
+  <!-- ============================= NEWS ============================= -->
+  <div class="view wrap section" id="view-news">
+    <div class="admin-bar">
+      <h2 style="margin:0;">News</h2>
+      <button class="btn btn-outline" onclick="openAdminGate('news')">Write a story</button>
+    </div>
+    <div id="newsGrid" class="grid"></div>
+  </div>
+
+  <!-- ============================= NEWS DETAIL ============================= -->
+  <div class="view wrap section" id="view-newsdetail">
+    <div id="newsDetail"></div>
+  </div>
+
+  <!-- ============================= SEARCH RESULTS ============================= -->
+  <div class="view wrap section" id="view-search">
+    <div class="section-head"><h2 id="searchHeading">Search</h2></div>
+    <div id="searchResults"></div>
+  </div>
+
+  <!-- ============================= ADMIN ============================= -->
+  <div class="view wrap section" id="view-admin">
+    <div id="adminArea"></div>
+  </div>
+
+  <!-- ============================= STATIC PAGES ============================= -->
+  <div class="view wrap section" id="view-about">
+    <h2>About PitchReport Cricket</h2>
+    <p class="muted" style="max-width:640px;line-height:1.7;">PitchReport Cricket is an independent cricket scores and stats site built to be fast, clean, and free of clutter. Live scores, schedules, and player data are pulled automatically from the CricketData API; editorial content like news and points tables is curated by the site team.</p>
+  </div>
+  <div class="view wrap section" id="view-contact">
+    <h2>Contact</h2>
+    <p class="muted" style="max-width:640px;line-height:1.7;">Questions, corrections, or partnership enquiries — reach out any time.</p>
+    <p style="margin-top:14px;"><strong>Email:</strong> hello@pitchreportcricket.example<br><strong>Instagram:</strong> <a href="https://instagram.com/" target="_blank" style="color:var(--orange);">@pitchreportcricket</a></p>
+  </div>
+  <div class="view wrap section" id="view-privacy">
+    <h2>Privacy Policy</h2>
+    <p class="muted" style="max-width:640px;line-height:1.7;">This site stores a small amount of data locally in your browser (dark/light preference, bookmarked matches, and — for admins — news/points-table drafts) using localStorage. Nothing is uploaded to a server; clearing your browser data removes it. Match, player, and series data displayed on this site is fetched live from the CricketData API and is not stored by us beyond your current session's cache.</p>
+  </div>
+  <div class="view wrap section" id="view-terms">
+    <h2>Terms of Service</h2>
+    <p class="muted" style="max-width:640px;line-height:1.7;">PitchReport Cricket is provided for informational purposes only and is not affiliated with the ICC, BCCI, or any cricket board. Live data is sourced from a third-party API and may occasionally be delayed, incomplete, or inaccurate — always verify critical information (e.g. for betting or fantasy sports) against an official source.</p>
+  </div>
+
+</main>
+
+<!-- ============================= FOOTER ============================= -->
+<footer class="site">
+  <div class="wrap footer-grid">
+    <div>
+      <div class="logo" style="margin-bottom:10px;">
+        <span class="logo-badge" style="width:28px;height:28px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-8.49a6 6 0 0 0 0 8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+        </span>
+        PitchReport <span class="accent">Cricket</span>
+      </div>
+      <p class="muted" style="max-width:280px;font-size:13px;line-height:1.6;">Live scores, schedules, scorecards, and stats for cricket fans — updated automatically, built for speed.</p>
+    </div>
+    <div>
+      <h4>Explore</h4>
+      <ul>
+        <li><a href="#/live" onclick="navigate('/live');return false;">Live Scores</a></li>
+        <li><a href="#/schedule" onclick="navigate('/schedule');return false;">Schedule</a></li>
+        <li><a href="#/points" onclick="navigate('/points');return false;">Points Table</a></li>
+        <li><a href="#/news" onclick="navigate('/news');return false;">News</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Company</h4>
+      <ul>
+        <li><a href="#/about" onclick="navigate('/about');return false;">About</a></li>
+        <li><a href="#/contact" onclick="navigate('/contact');return false;">Contact</a></li>
+        <li><a href="#/privacy" onclick="navigate('/privacy');return false;">Privacy Policy</a></li>
+        <li><a href="#/terms" onclick="navigate('/terms');return false;">Terms of Service</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Follow</h4>
+      <a class="insta-link" href="https://instagram.com/" target="_blank">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+        Instagram
+      </a>
+    </div>
+  </div>
+  <div class="wrap footer-bottom">
+    <p style="margin:0;">© <span id="yr"></span> PitchReport Cricket. All rights reserved.</p>
+    <p style="margin:0;">Match data via CricketData API · Site built by Naga Malleswarao · nmallesh30@gmail.com</p>
+  </div>
+</footer>
+
+<!-- ============================= MODAL (admin password gate) ============================= -->
+<div class="modal-backdrop" id="gateModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeGate()">✕</button>
+    <h3 style="margin-top:0;">Admin access</h3>
+    <p class="muted" style="font-size:13px;">This unlocks editing for News and Points Tables. This is a lightweight, browser-only lock (see Privacy Policy) — it is not real server-side authentication, so don't rely on it to protect sensitive content.</p>
+    <div class="field">
+      <label>Password</label>
+      <input type="password" id="gatePassword" placeholder="Enter admin password">
+    </div>
+    <button class="btn btn-orange" style="width:100%;justify-content:center;" onclick="submitGate()">Unlock</button>
+    <p id="gateError" style="color:var(--orange);font-size:12px;margin-top:10px;display:none;">Incorrect password.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   CONFIG
+   ===================================================================== */
+var API_BASE = "https://api.cricapi.com/v1";
+var API_KEY  = "442be884-5680-4a9a-b2c2-9c3888ee514d"; // see security note at top of file
+var ADMIN_PASSWORD = "pitchreport2026"; // change this — client-side gate only, not real auth
+
+var LS = {
+  theme: "pr_theme",
+  bookmarks: "pr_bookmarks",
+  news: "pr_news",
+  points: "pr_points_tables",
+  banner: "pr_banner",
+  notifSeen: "pr_notif_seen_live_ids"
+};
+
+/* =====================================================================
+   TINY UTILITIES
+   ===================================================================== */
+function $(sel, ctx){ return (ctx||document).querySelector(sel); }
+function $all(sel, ctx){ return Array.prototype.slice.call((ctx||document).querySelectorAll(sel)); }
+function esc(str){
+  if(str===undefined||str===null) return "";
+  return String(str).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function readLS(key, fallback){
+  try{ var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }catch(e){ return fallback; }
+}
+function writeLS(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){} }
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+function showToast(title, body, href){
+  var t = $("#toast");
+  t.innerHTML =
+    '<span style="width:32px;height:32px;border-radius:50%;background:rgba(255,106,26,.15);color:var(--orange);display:flex;align-items:center;justify-content:center;flex-shrink:0;">' +
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-8.49a6 6 0 0 0 0 8.49"/></svg>' +
+    '</span>' +
+    '<div style="flex:1;min-width:0;">' +
+      '<p style="margin:0;font-size:13px;font-weight:600;">'+esc(title)+'</p>' +
+      '<p class="muted" style="margin:2px 0 0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(body)+'</p>' +
+    '</div>';
+  t.onclick = href ? function(){ navigate(href); } : null;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(function(){ t.classList.remove("show"); }, 5000);
+}
+
+/* =====================================================================
+   THEME (dark default, matches Black + Dark Blue + Orange brand)
+   ===================================================================== */
+function applyTheme(t){
+  document.documentElement.setAttribute("data-theme", t);
+  writeLS(LS.theme, t);
+  var btn = $("#themeBtn");
+  btn.innerHTML = t === "dark"
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+}
+function toggleTheme(){
+  var cur = document.documentElement.getAttribute("data-theme");
+  applyTheme(cur === "dark" ? "light" : "dark");
+}
+applyTheme(readLS(LS.theme, "dark"));
+
+function toggleMobileMenu(){ $("#mobileMenu").classList.toggle("open"); }
+
+/* =====================================================================
+   CRICKETDATA API CLIENT (with a small TTL cache to protect the free-tier quota)
+   ===================================================================== */
+var apiCache = {};
+function apiGet(endpoint, params, ttlMs){
+  params = params || {};
+  ttlMs = ttlMs === undefined ? 30000 : ttlMs;
+  var qs = Object.keys(params).filter(function(k){return params[k]!==undefined && params[k]!=="";})
+    .map(function(k){ return encodeURIComponent(k)+"="+encodeURIComponent(params[k]); }).join("&");
+  var cacheKey = endpoint + "?" + qs;
+  var now = Date.now();
+  if(apiCache[cacheKey] && (now - apiCache[cacheKey].time) < ttlMs){
+    return Promise.resolve(apiCache[cacheKey].data);
+  }
+  var url = API_BASE + "/" + endpoint + "?apikey=" + API_KEY + (qs ? "&" + qs : "");
+  return fetch(url).then(function(res){ return res.json(); }).then(function(json){
+    if(json.status === "failure"){ throw new Error(json.reason || "CricketData request failed"); }
+    apiCache[cacheKey] = { time: now, data: json };
+    return json;
+  });
+}
+function getCurrentMatches(offset){ return apiGet("currentMatches", {offset: offset||0}, 20000); }
+function getAllMatches(offset){ return apiGet("matches", {offset: offset||0}, 120000); }
+function getMatchInfo(id){ return apiGet("match_info", {id: id}, 20000); }
+function getMatchScorecard(id){ return apiGet("match_scorecard", {id: id}, 20000); }
+function searchPlayersApi(name, offset){ return apiGet("players", {search: name, offset: offset||0}, 3600000); }
+function getPlayerInfo(id){ return apiGet("players_info", {id: id}, 3600000); }
+function getSeriesList(search, offset){ return apiGet("series", {search: search, offset: offset||0}, 600000); }
+function getSeriesInfo(id){ return apiGet("series_info", {id: id}, 120000); }
+function getCountries(offset){ return apiGet("countries", {offset: offset||0}, 86400000); }
+
+/* =====================================================================
+   MATCH DATA HELPERS  (phase, run rate, target/RRR — derived client-side)
+   ===================================================================== */
+function fmtOvers(o){ return (o===undefined||o===null) ? "-" : Number(o).toFixed(1); }
+function matchPhase(m){
+  var status = (m.status||"").toLowerCase();
+  if(m.matchEnded || status.indexOf("won")>-1 || status.indexOf("draw")>-1 || status.indexOf("abandon")>-1 || status.indexOf("no result")>-1) return "completed";
+  if(m.matchStarted && !m.matchEnded) return "live";
+  if(!m.matchStarted) return "upcoming";
+  return "unknown";
+}
+function phaseBadge(phase){
+  if(phase==="live") return '<span class="badge badge-live"><span class="dot-live"></span> Live</span>';
+  if(phase==="upcoming") return '<span class="badge badge-upcoming">Upcoming</span>';
+  return '<span class="badge badge-completed">Completed</span>';
+}
+function oversToBalls(o){ var w=Math.floor(o); var b=Math.round((o-w)*10); return w*6+b; }
+function oversLimitFor(matchType){
+  var t = (matchType||"").toLowerCase();
+  if(t.indexOf("t10")>-1) return 10;
+  if(t.indexOf("t20")>-1) return 20;
+  if(t.indexOf("odi")>-1 || t.indexOf("list a")>-1) return 50;
+  return null;
+}
+function chaseStats(m){
+  var scores = m.score || [];
+  if(scores.length < 2) return null;
+  var first = scores[0], second = scores[1];
+  var target = (first.r||0) + 1;
+  var runsNeeded = target - (second.r||0);
+  var limit = oversLimitFor(m.matchType);
+  if(!limit) return {target:target, runsNeeded:runsNeeded, rrr:null};
+  var ballsLeft = limit*6 - oversToBalls(second.o||0);
+  var rrr = ballsLeft>0 ? Math.round((runsNeeded/ballsLeft)*6*100)/100 : null;
+  return {target:target, runsNeeded:runsNeeded, rrr:rrr, ballsLeft:ballsLeft};
+}
+function currentRunRate(entry){
+  if(!entry || !entry.o) return null;
+  return Math.round(((entry.r||0)/entry.o)*100)/100;
+}
+function fmtDate(dt){
+  if(!dt) return "";
+  try{
+    var d = new Date(dt);
+    return d.toLocaleString(undefined, {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  }catch(e){ return ""; }
+}
+function isSameDay(dt, ref){
+  if(!dt) return false;
+  var d = new Date(dt);
+  return d.getFullYear()===ref.getFullYear() && d.getMonth()===ref.getMonth() && d.getDate()===ref.getDate();
+}
+
+/* =====================================================================
+   BOOKMARKS
+   ===================================================================== */
+function getBookmarks(){ return readLS(LS.bookmarks, []); }
+function isBookmarked(id){ return getBookmarks().indexOf(id) > -1; }
+function toggleBookmark(id){
+  var list = getBookmarks();
+  var idx = list.indexOf(id);
+  if(idx>-1){ list.splice(idx,1); } else { list.push(id); }
+  writeLS(LS.bookmarks, list);
+  $all('[data-bookmark-btn="'+id+'"]').forEach(function(btn){
+    btn.classList.toggle("active", list.indexOf(id)>-1);
+  });
+}
+
+/* =====================================================================
+   SHARE
+   ===================================================================== */
+function shareItem(title, path){
+  var url = location.origin + location.pathname + "#" + path;
+  if(navigator.share){
+    navigator.share({title:title, url:url}).catch(function(){});
+  } else if(navigator.clipboard){
+    navigator.clipboard.writeText(url);
+    showToast("Link copied", title);
+  }
+}
+
+/* =====================================================================
+   MATCH CARD RENDERER
+   ===================================================================== */
+function teamLogo(m, name){
+  var info = (m.teamInfo||[]).filter(function(t){return t.name===name;})[0];
+  return info && info.img ? info.img : null;
+}
+function scoreFor(m, teamName){
+  return (m.score||[]).filter(function(s){ return s.inning && s.inning.indexOf(teamName)>-1; })[0];
+}
+function matchCardHTML(m){
+  var phase = matchPhase(m);
+  var teams = m.teams || (m.teamInfo||[]).map(function(t){return t.name;});
+  var rows = teams.map(function(t){
+    var sc = scoreFor(m, t);
+    var logo = teamLogo(m, t);
+    return '<div class="team-line">' +
+      '<div class="team-id">' +
+        '<span class="team-logo">'+ (logo ? '<img src="'+esc(logo)+'" alt="">' : esc((t||"").slice(0,2).toUpperCase())) +'</span>' +
+        '<span class="team-nm">'+esc(t)+'</span>' +
+      '</div>' +
+      (sc ? '<span class="team-sc">'+ (sc.r||0) +'/'+ (sc.w||0) +' ('+fmtOvers(sc.o)+')</span>' : '') +
+    '</div>';
+  }).join("");
+  var bookmarked = isBookmarked(m.id);
+  return (
+    '<div class="card match-card" onclick="navigate(\'/match/'+esc(m.id)+'\')">' +
+      '<div class="top-row"><span>'+ esc((m.matchType||"MATCH").toUpperCase()) +'</span>'+ phaseBadge(phase) +'</div>' +
+      '<div style="display:flex;flex-direction:column;gap:9px;">'+ rows +'</div>' +
+      '<div class="card-bottom">' +
+        '<p class="muted">'+ esc(m.status || fmtDate(m.dateTimeGMT)) +'</p>' +
+        '<div class="card-actions">' +
+          '<button class="mini-btn'+(bookmarked?' active':'')+'" data-bookmark-btn="'+esc(m.id)+'" onclick="event.stopPropagation();toggleBookmark(\''+esc(m.id)+'\')" aria-label="Bookmark">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="'+(bookmarked?'currentColor':'none')+'" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>' +
+          '</button>' +
+          '<button class="mini-btn" onclick="event.stopPropagation();shareItem(\''+esc((m.name||"").replace(/'/g,"")).replace(/"/g,'')+'\',\'/match/'+esc(m.id)+'\')" aria-label="Share">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+function skeletonCards(n){
+  var out = "";
+  for(var i=0;i<n;i++){
+    out += '<div class="card" style="padding:18px;"><div class="skel" style="height:16px;width:60%;margin-bottom:14px;"></div><div class="skel" style="height:20px;margin-bottom:8px;"></div><div class="skel" style="height:20px;margin-bottom:14px;"></div><div class="skel" style="height:14px;width:40%;"></div></div>';
+  }
+  return out;
+}
+function fadeInCards(container){
+  var cards = $all(".match-card, .news-card", container);
+  cards.forEach(function(c, i){
+    setTimeout(function(){ c.classList.add("in"); }, Math.min(i*60, 400));
+  });
+}
+function errorNote(msg){
+  return '<div class="card empty-note">Couldn\'t load data right now ('+esc(msg)+'). This usually means the CricketData API key is missing/invalid, the daily free-tier quota is exhausted, or the browser blocked the cross-origin request — see the security note at the top of this file for a fix (a tiny proxy) if that keeps happening.</div>';
+}
+
+/* =====================================================================
+   HOME
+   ===================================================================== */
+function loadBanner(){
+  var b = readLS(LS.banner, null);
+  if(b){
+    $("#bannerHeadline").textContent = b.headline || "Every Run. Every Wicket. Every Match.";
+    $("#bannerSub").textContent = b.subheadline || "Live scores, schedules, full scorecards, and stats — pulled straight from the pitch, updated automatically.";
+  }
+}
+function renderHome(){
+  loadBanner();
+  $("#homeLive").innerHTML = skeletonCards(3);
+  $("#homeUpcoming").innerHTML = skeletonCards(3);
+  $("#homeResults").innerHTML = skeletonCards(3);
+  $("#heroFeatured").innerHTML = '<div class="featured-card"><div class="skel" style="height:140px;"></div></div>';
+
+  getCurrentMatches().then(function(json){
+    var matches = json.data || [];
+    var live = matches.filter(function(m){ return matchPhase(m)==="live"; });
+    renderFeatured(matches[0]);
+    $("#homeLive").innerHTML = live.length ? live.slice(0,6).map(matchCardHTML).join("") : '<div class="card empty-note">No live matches right now.</div>';
+    fadeInCards($("#homeLive"));
+  }).catch(function(e){
+    $("#homeLive").innerHTML = errorNote(e.message);
+    $("#heroFeatured").innerHTML = '<div class="featured-card muted" style="text-align:center;">No matches right now — check the schedule for what\'s next.</div>';
+  });
+
+  getAllMatches().then(function(json){
+    var matches = json.data || [];
+    var upcoming = matches.filter(function(m){ return matchPhase(m)==="upcoming"; });
+    var completed = matches.filter(function(m){ return matchPhase(m)==="completed"; });
+    $("#homeUpcoming").innerHTML = upcoming.length ? upcoming.slice(0,6).map(matchCardHTML).join("") : '<div class="card empty-note">No upcoming fixtures found.</div>';
+    $("#homeResults").innerHTML = completed.length ? completed.slice(0,6).map(matchCardHTML).join("") : '<div class="card empty-note">No recent results yet.</div>';
+    fadeInCards($("#homeUpcoming")); fadeInCards($("#homeResults"));
+  }).catch(function(e){
+    $("#homeUpcoming").innerHTML = errorNote(e.message);
+    $("#homeResults").innerHTML = errorNote(e.message);
+  });
+
+  renderNewsGrid($("#homeNews"), 3);
+}
+function renderFeatured(m){
+  if(!m){ $("#heroFeatured").innerHTML = '<div class="featured-card muted" style="text-align:center;">No matches right now — check the schedule for what\'s next.</div>'; return; }
+  var teams = m.teams || [];
+  var rows = teams.map(function(t){
+    var sc = scoreFor(m, t);
+    return '<div class="team-row"><span class="team-name">'+esc(t)+'</span>'+ (sc ? '<span class="team-score">'+(sc.r||0)+'/'+(sc.w||0)+' ('+fmtOvers(sc.o)+')</span>' : '') +'</div>';
+  }).join("");
+  $("#heroFeatured").innerHTML =
+    '<a href="#/match/'+esc(m.id)+'" onclick="navigate(\'/match/'+esc(m.id)+'\');return false;" class="featured-card" style="display:block;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+        '<span style="font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:rgba(255,255,255,.5);">'+ esc((m.matchType||"FEATURED").toUpperCase()) +'</span>' +
+        (matchPhase(m)==="live" ? '<span class="badge badge-live"><span class="dot-live"></span> Live</span>' : '') +
+      '</div>' +
+      rows +
+      '<p class="muted" style="color:rgba(255,255,255,.6);font-size:13px;margin-top:14px;">'+esc(m.status||"")+'</p>' +
+    '</a>';
+}
+
+/* =====================================================================
+   LIVE VIEW (with 20s auto-refresh while visible)
+   ===================================================================== */
+var liveRefreshTimer = null;
+function renderLive(){
+  $("#liveGrid").innerHTML = skeletonCards(6);
+  fetchLive();
+  clearInterval(liveRefreshTimer);
+  liveRefreshTimer = setInterval(function(){
+    if(currentRoute() === "/live") fetchLive(true);
+  }, 20000);
+}
+function fetchLive(silent){
+  getCurrentMatches().then(function(json){
+    var matches = json.data || [];
+    checkNotifications(matches);
+    $("#liveGrid").innerHTML = matches.length ? matches.map(matchCardHTML).join("") : '<div class="card empty-note">No live matches right now. Check back soon, or browse the schedule for upcoming fixtures.</div>';
+    if(!silent) fadeInCards($("#liveGrid")); else $all(".match-card", $("#liveGrid")).forEach(function(c){c.classList.add("in");});
+  }).catch(function(e){ $("#liveGrid").innerHTML = errorNote(e.message); });
+}
+
+/* =====================================================================
+   NOTIFICATIONS (bookmarked match goes live → toast + bell panel)
+   ===================================================================== */
+var notifList = [];
+function checkNotifications(matches){
+  var seen = readLS(LS.notifSeen, []);
+  var bookmarks = getBookmarks();
+  matches.forEach(function(m){
+    if(bookmarks.indexOf(m.id) === -1) return;
+    if(matchPhase(m) !== "live") return;
+    if(seen.indexOf(m.id) > -1) return;
+    seen.push(m.id);
+    var n = { id: uid(), matchId: m.id, title: "Your bookmarked match just went live", body: m.name, time: Date.now() };
+    notifList.unshift(n);
+    updateBell();
+    showToast(n.title, n.body, "/match/"+m.id);
+  });
+  writeLS(LS.notifSeen, seen);
+}
+function updateBell(){
+  var el = $("#bellCount");
+  if(notifList.length){ el.style.display="flex"; el.textContent = notifList.length>9?"9+":notifList.length; }
+  else { el.style.display = "none"; }
+}
+function toggleNotifPanel(){
+  var p = $("#notifPanel");
+  var open = p.style.display === "block";
+  if(open){ p.style.display="none"; return; }
+  p.innerHTML = notifList.length
+    ? notifList.map(function(n){
+        return '<a href="#/match/'+esc(n.matchId)+'" onclick="navigate(\'/match/'+esc(n.matchId)+'\');toggleNotifPanel();return false;" style="display:flex;gap:10px;padding:10px;border-radius:12px;">' +
+          '<span style="width:26px;height:26px;border-radius:50%;background:rgba(255,106,26,.15);color:var(--orange);display:flex;align-items:center;justify-content:center;flex-shrink:0;">●</span>' +
+          '<div style="min-width:0;"><p style="margin:0;font-size:13px;font-weight:600;">'+esc(n.title)+'</p><p class="muted" style="margin:2px 0 0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(n.body)+'</p></div>' +
+        '</a>';
+      }).join("")
+    : '<p class="muted" style="padding:16px;font-size:13px;text-align:center;">No notifications yet. Bookmark a match to get notified when it goes live.</p>';
+  p.style.display = "block";
+}
+document.addEventListener("click", function(e){
+  var panel = $("#notifPanel");
+  if(panel.style.display==="block" && !panel.contains(e.target) && !e.target.closest('[onclick="toggleNotifPanel()"]')){
+    panel.style.display = "none";
+  }
+});
+
+/* =====================================================================
+   SCHEDULE VIEW
+   ===================================================================== */
+var schedTab = "today";
+var schedOffset = 0;
+var schedAllCache = [];
+function setSchedTab(tab){
+  schedTab = tab;
+  $all("#schedTabs button").forEach(function(b){ b.classList.toggle("active", b.dataset.tab===tab); });
+  renderSchedule();
+}
+function renderSchedule(){
+  var content = $("#schedContent");
+  var loadWrap = $("#schedLoadMoreWrap");
+  loadWrap.innerHTML = "";
+  content.innerHTML = skeletonCards(6);
+
+  if(schedTab === "calendar"){ renderCalendar(); return; }
+
+  getAllMatches(0).then(function(json){
+    schedAllCache = json.data || [];
+    renderScheduleList();
+  }).catch(function(e){ content.innerHTML = errorNote(e.message); });
+}
+function renderScheduleList(){
+  var content = $("#schedContent");
+  var now = new Date();
+  var tomorrow = new Date(now); tomorrow.setDate(now.getDate()+1);
+  var list;
+  if(schedTab==="today") list = schedAllCache.filter(function(m){ return isSameDay(m.dateTimeGMT, now); });
+  else if(schedTab==="tomorrow") list = schedAllCache.filter(function(m){ return isSameDay(m.dateTimeGMT, tomorrow); });
+  else if(schedTab==="upcoming") list = schedAllCache.filter(function(m){ return matchPhase(m)==="upcoming"; });
+  else list = schedAllCache.filter(function(m){ return matchPhase(m)==="completed"; });
+
+  content.innerHTML = list.length ? list.map(matchCardHTML).join("") : '<div class="card empty-note">Nothing here yet for this tab.</div>';
+  fadeInCards(content);
+
+  var loadWrap = $("#schedLoadMoreWrap");
+  if(schedTab==="upcoming" || schedTab==="results"){
+    loadWrap.innerHTML = '<button class="btn btn-outline" onclick="loadMoreSchedule()">Load more</button>';
+  }
+}
+function loadMoreSchedule(){
+  schedOffset += 25;
+  var btn = $("#schedLoadMoreWrap button");
+  if(btn) btn.textContent = "Loading...";
+  getAllMatches(schedOffset).then(function(json){
+    schedAllCache = schedAllCache.concat(json.data || []);
+    renderScheduleList();
+  });
+}
+function renderCalendar(){
+  var content = $("#schedContent");
+  content.className = "";
+  getAllMatches(0).then(function(json){
+    var matches = json.data || [];
+    var byDate = {};
+    matches.forEach(function(m){
+      if(!m.dateTimeGMT) return;
+      var d = new Date(m.dateTimeGMT);
+      var key = d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate();
+      byDate[key] = byDate[key] || [];
+      byDate[key].push(m);
+    });
+    var now = new Date();
+    var year = now.getFullYear(), month = now.getMonth();
+    var firstDay = new Date(year, month, 1).getDay();
+    var daysInMonth = new Date(year, month+1, 0).getDate();
+    var html = '<div class="card" style="padding:20px;"><h3 style="margin-top:0;">'+now.toLocaleString(undefined,{month:"long",year:"numeric"})+'</h3>';
+    html += '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font-size:11px;text-align:center;color:var(--fg);opacity:.5;margin-bottom:6px;">';
+    ["Su","Mo","Tu","We","Th","Fr","Sa"].forEach(function(d){ html += '<div>'+d+'</div>'; });
+    html += '</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;">';
+    for(var i=0;i<firstDay;i++){ html += '<div></div>'; }
+    for(var day=1; day<=daysInMonth; day++){
+      var key = year+"-"+(month+1)+"-"+day;
+      var count = (byDate[key]||[]).length;
+      var isToday = day===now.getDate();
+      html += '<div style="aspect-ratio:1;border-radius:10px;border:1px solid var(--border);'+(isToday?'border-color:var(--orange);':'')+'display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;'+(count?'background:rgba(255,106,26,.08);':'')+'">' +
+        '<span>'+day+'</span>' + (count ? '<span style="font-size:9px;color:var(--orange);font-weight:700;">'+count+' match'+(count>1?'es':'')+'</span>' : '') +
+      '</div>';
+    }
+    html += '</div></div>';
+    content.innerHTML = html;
+  }).catch(function(e){ content.innerHTML = errorNote(e.message); });
+}
+
+/* =====================================================================
+   MATCH DETAIL
+   ===================================================================== */
+var matchTab = "Summary";
+function renderMatchDetail(id){
+  matchTab = "Summary";
+  $("#matchDetail").innerHTML = '<div class="skel" style="height:32px;width:50%;margin-bottom:16px;"></div><div class="skel" style="height:160px;border-radius:18px;"></div>';
+  Promise.all([getMatchInfo(id), getMatchScorecard(id).catch(function(){return {data:[]};})])
+    .then(function(results){
+      var match = results[0].data;
+      var scorecard = results[1].data || [];
+      window._currentMatch = match;
+      window._currentScorecard = scorecard;
+      drawMatchDetail(match, scorecard);
+    })
+    .catch(function(e){ $("#matchDetail").innerHTML = errorNote(e.message); });
+}
+function drawMatchDetail(m, scorecard){
+  if(!m){ $("#matchDetail").innerHTML = '<div class="card empty-note">Match not found.</div>'; return; }
+  var chase = chaseStats(m);
+  var lastInning = (m.score||[])[(m.score||[]).length-1];
+  var teams = m.teams || [];
+
+  var teamRows = teams.map(function(t){
+    var sc = scoreFor(m, t);
+    var logo = teamLogo(m, t);
+    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">' +
+      '<div style="display:flex;align-items:center;gap:10px;">' +
+        '<span class="team-logo" style="width:34px;height:34px;">'+(logo?'<img src="'+esc(logo)+'">':esc((t||"").slice(0,2).toUpperCase()))+'</span>' +
+        '<span style="font-weight:600;">'+esc(t)+'</span>' +
+      '</div>' +
+      (sc ? '<span class="font-display" style="font-weight:700;font-size:18px;">'+(sc.r||0)+'/'+(sc.w||0)+' ('+fmtOvers(sc.o)+')</span>' : '') +
+    '</div>';
+  }).join("");
+
+  var crr = currentRunRate(lastInning);
+  var statBlock = (chase || lastInning) ? (
+    '<div class="stat-grid" style="margin-top:16px;">' +
+      '<div class="stat-box"><div class="lbl">CRR</div><div class="val">'+ (crr!==null ? crr : "-") +'</div></div>' +
+      '<div class="stat-box"><div class="lbl">Target</div><div class="val">'+ (chase ? chase.target : "-") +'</div></div>' +
+      '<div class="stat-box"><div class="lbl">Need</div><div class="val">'+ (chase ? Math.max(chase.runsNeeded,0)+" runs" : "-") +'</div></div>' +
+      '<div class="stat-box"><div class="lbl">RRR</div><div class="val">'+ (chase && chase.rrr!==null ? chase.rrr : "-") +'</div></div>' +
+    '</div>'
+  ) : "";
+
+  var bookmarked = isBookmarked(m.id);
+
+  $("#matchDetail").innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px;flex-wrap:wrap;">' +
+      '<div><p style="color:var(--orange);font-size:12px;font-weight:700;text-transform:uppercase;margin:0;">'+esc((m.matchType||"").toUpperCase())+'</p>' +
+      '<h1 style="margin:4px 0;">'+esc(m.name||"")+'</h1><p class="muted" style="margin:0;">'+esc(m.status||"")+'</p></div>' +
+      '<div style="display:flex;gap:8px;">' +
+        '<button class="mini-btn'+(bookmarked?' active':'')+'" style="width:36px;height:36px;" data-bookmark-btn="'+esc(m.id)+'" onclick="toggleBookmark(\''+esc(m.id)+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="'+(bookmarked?'currentColor':'none')+'" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>' +
+        '<button class="mini-btn" style="width:36px;height:36px;" onclick="shareItem(\''+esc((m.name||"").replace(/'/g,'')).replace(/"/g,'')+'\',\'/match/'+esc(m.id)+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg></button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card" style="padding:20px;margin-bottom:22px;">' + teamRows + statBlock + '</div>' +
+    '<div class="tabbar" id="matchTabs" style="margin-bottom:20px;">' +
+      ["Summary","Scorecard","Playing XI","Timeline"].map(function(t){
+        return '<button data-tab="'+t+'" class="'+(t===matchTab?"active":"")+'" onclick="setMatchTab(\''+t+'\')">'+t+'</button>';
+      }).join("") +
+    '</div>' +
+    '<div id="matchTabContent"></div>';
+
+  drawMatchTabContent(m, scorecard);
+}
+function setMatchTab(t){
+  matchTab = t;
+  $all("#matchTabs button").forEach(function(b){ b.classList.toggle("active", b.dataset.tab===t); });
+  drawMatchTabContent(window._currentMatch, window._currentScorecard);
+}
+function drawMatchTabContent(m, scorecard){
+  var el = $("#matchTabContent");
+  if(matchTab === "Summary"){
+    el.innerHTML = '<div class="grid" style="grid-template-columns:1fr 1fr;">' +
+      infoRow("Venue", m.venue || "TBC") +
+      infoRow("Toss", m.toss && m.toss.winner ? esc(m.toss.winner)+" won the toss, chose to "+esc(m.toss.decision||"bat") : "Not available yet") +
+      infoRow("Umpires", m.umpires || "Not listed") +
+      infoRow("Match referee", m.referee || "Not listed") +
+      infoRow("Scheduled", fmtDate(m.dateTimeGMT) || "TBC") +
+      infoRow("Format", (m.matchType||"-").toUpperCase()) +
+    '</div>';
+  } else if(matchTab === "Scorecard"){
+    if(!scorecard || !scorecard.length){
+      el.innerHTML = '<div class="card empty-note">Full scorecard isn\'t available for this match yet.</div>';
+      return;
+    }
+    el.innerHTML = scorecard.map(function(inn){
+      var battingRows = (inn.batting||[]).map(function(b){
+        var rVal = (b.r===undefined||b.r===null) ? "-" : b.r;
+        var bVal = (b.b===undefined||b.b===null) ? "-" : b.b;
+        var f4 = (b["4s"]===undefined||b["4s"]===null) ? "-" : b["4s"];
+        var f6 = (b["6s"]===undefined||b["6s"]===null) ? "-" : b["6s"];
+        var srVal = (b.sr===undefined||b.sr===null) ? "-" : b.sr;
+        return '<tr><td>'+esc(b.batsman && b.batsman.name)+'<div class="muted" style="font-size:11px;">'+esc(b["dismissal-text"]||"")+'</div></td>' +
+          '<td class="num">'+ rVal +'</td><td class="num">'+ bVal +'</td><td class="num">'+ f4 +'</td><td class="num">'+ f6 +'</td><td class="num">'+ srVal +'</td></tr>';
+      }).join("");
+      var bowlingRows = (inn.bowling||[]).map(function(b){
+        var oVal = (b.o===undefined||b.o===null) ? "-" : b.o;
+        var mVal = (b.m===undefined||b.m===null) ? "-" : b.m;
+        var rVal = (b.r===undefined||b.r===null) ? "-" : b.r;
+        var wVal = (b.w===undefined||b.w===null) ? "-" : b.w;
+        var ecoVal = (b.eco===undefined||b.eco===null) ? "-" : b.eco;
+        return '<tr><td>'+esc(b.bowler && b.bowler.name)+'</td><td class="num">'+ oVal +'</td><td class="num">'+ mVal +'</td><td class="num">'+ rVal +'</td><td class="num">'+ wVal +'</td><td class="num">'+ ecoVal +'</td></tr>';
+      }).join("");
+      return '<div class="card" style="padding:0;overflow:hidden;margin-bottom:20px;">' +
+        '<h3 style="padding:16px 18px 0;margin:0;">'+esc(inn.inning||"")+'</h3>' +
+        '<div style="overflow-x:auto;"><table class="sc"><thead><tr><th>Batter</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody>'+ (battingRows||'<tr><td colspan="6" class="muted">No batting data.</td></tr>') +'</tbody></table></div>' +
+        '<div style="overflow-x:auto;"><table class="sc"><thead><tr><th>Bowler</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead><tbody>'+ (bowlingRows||'<tr><td colspan="6" class="muted">No bowling data.</td></tr>') +'</tbody></table></div>' +
+      '</div>';
+    }).join("");
+  } else if(matchTab === "Playing XI"){
+    if(m.players && m.players.length){
+      el.innerHTML = '<div class="grid" style="grid-template-columns:1fr 1fr;">' + m.players.map(function(sq){
+        return '<div class="card" style="padding:18px;"><h3 style="margin:0 0 10px;font-size:16px;">'+esc(sq.team)+'</h3><ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.9;">' +
+          (sq.player||[]).map(function(p){ return '<li>'+esc(p.name)+'</li>'; }).join("") + '</ul></div>';
+      }).join("") + '</div>';
+    } else {
+      el.innerHTML = '<div class="card empty-note">Playing XI hasn\'t been confirmed / published for this match yet.</div>';
+    }
+  } else if(matchTab === "Timeline"){
+    var items = [];
+    items.push({label:"Match scheduled", detail: fmtDate(m.dateTimeGMT)});
+    if(m.toss && m.toss.winner) items.push({label:"Toss", detail: esc(m.toss.winner)+" won the toss, chose to "+esc(m.toss.decision||"bat")});
+    if(m.matchStarted) items.push({label:"Match started", detail: m.venue});
+    (m.score||[]).forEach(function(s,i){ items.push({label: s.inning || ("Innings "+(i+1)), detail: (s.r||0)+"/"+(s.w||0)+" in "+fmtOvers(s.o)+" overs"}); });
+    if(m.matchEnded) items.push({label:"Match ended", detail: m.status, hl:true});
+    el.innerHTML = '<div class="card" style="padding:20px;"><ul class="timeline">' +
+      items.map(function(it){ return '<li class="'+(it.hl?"hl":"")+'"><div class="t-label">'+esc(it.label)+'</div><div class="t-detail">'+esc(it.detail||"")+'</div></li>'; }).join("") +
+      '</ul><p class="muted" style="font-size:12px;margin-top:6px;">Ball-by-ball commentary requires a higher API tier — this timeline reflects the milestones available from the current match feed.</p></div>';
+  }
+}
+function infoRow(label, value){
+  return '<div class="info-row"><div><div class="lbl">'+esc(label)+'</div><div class="val">'+esc(value)+'</div></div></div>';
+}
+
+/* =====================================================================
+   PLAYERS
+   ===================================================================== */
+function renderPlayersView(){ $("#playersResults").innerHTML = '<div class="card empty-note">Search for a player above to see their profile and stats.</div>'; }
+function searchPlayersUI(q){
+  if(!q || !q.trim()){ return; }
+  $("#playersResults").innerHTML = skeletonCards(4);
+  searchPlayersApi(q.trim()).then(function(json){
+    var players = json.data || [];
+    $("#playersResults").innerHTML = players.length ? players.map(function(p){
+      return '<div class="card match-card in" style="cursor:pointer;" onclick="navigate(\'/player/'+esc(p.id)+'\')">' +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<span class="team-logo" style="width:44px;height:44px;font-size:14px;">'+esc((p.name||"?").slice(0,2).toUpperCase())+'</span>' +
+          '<div><div style="font-weight:600;">'+esc(p.name)+'</div><div class="muted" style="font-size:12px;">'+esc(p.country||"")+'</div></div>' +
+        '</div>' +
+      '</div>';
+    }).join("") : '<div class="card empty-note">No players found for "'+esc(q)+'".</div>';
+  }).catch(function(e){ $("#playersResults").innerHTML = errorNote(e.message); });
+}
+function renderPlayerDetail(id){
+  $("#playerDetail").innerHTML = '<div class="skel" style="height:32px;width:40%;margin-bottom:16px;"></div><div class="skel" style="height:200px;border-radius:18px;"></div>';
+  getPlayerInfo(id).then(function(json){
+    var p = json.data;
+    if(!p){ $("#playerDetail").innerHTML = '<div class="card empty-note">Player not found.</div>'; return; }
+    var battingHtml = statTableFromFormats(p.battingStats, ["matches","innings","runs","avg","sr","hundreds","fifties","fours","sixes"], ["M","Inn","Runs","Avg","SR","100s","50s","4s","6s"]);
+    var bowlingHtml = statTableFromFormats(p.bowlingStats, ["matches","innings","wickets","bowlAvg","economy","bowlSr"], ["M","Inn","Wkts","Avg","Econ","SR"]);
+    var bornParts = [];
+    if(p.dateOfBirth) bornParts.push(p.dateOfBirth);
+    if(p.placeOfBirth) bornParts.push(p.placeOfBirth);
+    $("#playerDetail").innerHTML =
+      '<div style="display:flex;gap:16px;align-items:center;margin-bottom:22px;flex-wrap:wrap;">' +
+        '<span class="team-logo" style="width:64px;height:64px;font-size:20px;">'+esc((p.name||"?").slice(0,2).toUpperCase())+'</span>' +
+        '<div><h1 style="margin:0;">'+esc(p.name||"")+'</h1><p class="muted" style="margin:2px 0 0;">'+esc(p.country||"")+' · '+esc(p.playingRole||"")+'</p></div>' +
+      '</div>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:24px;">' +
+        infoRow("Batting style", p.battingStyle || "Not listed") +
+        infoRow("Bowling style", p.bowlingStyle || "Not listed") +
+        infoRow("Born", bornParts.length ? bornParts.join(", ") : "Not listed") +
+        infoRow("Role", p.playingRole || "Not listed") +
+      '</div>' +
+      '<h3>Batting career</h3>' + battingHtml +
+      '<h3 style="margin-top:24px;">Bowling career</h3>' + bowlingHtml;
+  }).catch(function(e){ $("#playerDetail").innerHTML = errorNote(e.message); });
+}
+function statTableFromFormats(formats, keys, labels){
+  if(!formats || !formats.length) return '<div class="card empty-note">Not available from the current data tier.</div>';
+  var head = '<th>Format</th>' + labels.map(function(l){return '<th class="num">'+l+'</th>';}).join("");
+  var rows = formats.map(function(f){
+    var stats = f.stats || {};
+    return '<tr><td>'+esc(f.format)+'</td>' + keys.map(function(k){
+      var v = stats[k];
+      return '<td class="num">'+ (v===undefined||v===null ? "-" : esc(v)) +'</td>';
+    }).join("") + '</tr>';
+  }).join("");
+  return '<div class="card" style="overflow-x:auto;padding:0;"><table class="sc"><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+
+/* =====================================================================
+   TEAMS  (CricketData has no dedicated /teams endpoint — built from
+   /countries + filtering the match list, noted clearly to the user)
+   ===================================================================== */
+function renderTeamsView(){
+  $("#teamsResults").innerHTML = skeletonCards(6);
+  getCountries().then(function(json){
+    var countries = (json.data || []).slice(0, 30);
+    $("#teamsResults").innerHTML = countries.length ? countries.map(function(c){
+      return '<div class="card match-card in" style="cursor:pointer;" onclick="navigate(\'/team/'+encodeURIComponent(c.name)+'\')">' +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<span class="team-logo" style="width:40px;height:40px;">'+(c.genericFlag?'<img src="'+esc(c.genericFlag)+'">':esc((c.name||"?").slice(0,2).toUpperCase()))+'</span>' +
+          '<span style="font-weight:600;">'+esc(c.name)+'</span>' +
+        '</div>' +
+      '</div>';
+    }).join("") : '<div class="card empty-note">Team list unavailable right now.</div>';
+  }).catch(function(e){ $("#teamsResults").innerHTML = errorNote(e.message); });
+}
+function searchTeamsUI(q){
+  if(!q) { renderTeamsView(); return; }
+  $all(".match-card", $("#teamsResults")).forEach(function(c){
+    var name = c.textContent.toLowerCase();
+    c.style.display = name.indexOf(q.toLowerCase())>-1 ? "" : "none";
+  });
+}
+function renderTeamDetail(name){
+  $("#teamDetail").innerHTML = '<div class="skel" style="height:32px;width:30%;margin-bottom:20px;"></div>' + skeletonCards(3);
+  var decoded = decodeURIComponent(name);
+  getAllMatches(0).then(function(json){
+    var matches = (json.data||[]).filter(function(m){
+      return (m.teams||[]).some(function(t){ return t.toLowerCase()===decoded.toLowerCase(); });
+    });
+    var upcoming = matches.filter(function(m){ return matchPhase(m)==="upcoming"; });
+    var recent = matches.filter(function(m){ return matchPhase(m)==="completed"; });
+    $("#teamDetail").innerHTML =
+      '<h1>'+esc(decoded)+'</h1>' +
+      '<p class="muted" style="max-width:600px;">Squad rosters and aggregate team statistics aren\'t exposed by the CricketData API for international sides — this page shows fixtures derived from the live match feed instead.</p>' +
+      '<h3 style="margin-top:28px;">Upcoming matches</h3>' +
+      '<div class="grid">'+ (upcoming.length ? upcoming.map(matchCardHTML).join("") : '<div class="card empty-note">No upcoming fixtures found for '+esc(decoded)+'.</div>') +'</div>' +
+      '<h3 style="margin-top:28px;">Recent matches</h3>' +
+      '<div class="grid">'+ (recent.length ? recent.map(matchCardHTML).join("") : '<div class="card empty-note">No recent results found for '+esc(decoded)+'.</div>') +'</div>';
+    fadeInCards($("#teamDetail"));
+  }).catch(function(e){ $("#teamDetail").innerHTML = errorNote(e.message); });
+}
+
+/* =====================================================================
+   NEWS  (admin-managed, stored in localStorage — see security note)
+   ===================================================================== */
+function getNews(){ return readLS(LS.news, []); }
+function saveNewsList(list){ writeLS(LS.news, list); }
+function newsCardHTML(a){
+  return '<div class="card news-card in" onclick="navigate(\'/newsdetail/'+esc(a.id)+'\')">' +
+    '<div class="news-img">' + (a.imageUrl ? '<img src="'+esc(a.imageUrl)+'">' : '<span class="muted font-display" style="font-size:20px;">PitchReport</span>') +
+      '<span class="news-cat">'+esc(a.category||"General")+'</span>' +
+    '</div>' +
+    '<div class="news-body">' +
+      '<h3 style="margin:0;font-size:16px;">'+esc(a.title)+'</h3>' +
+      '<p class="muted" style="font-size:13px;margin:0;">'+esc(a.excerpt||"")+'</p>' +
+      '<p class="muted" style="font-size:11px;margin-top:auto;">'+esc(a.author||"")+' · '+ new Date(a.createdAt).toLocaleDateString() +'</p>' +
+    '</div>' +
+  '</div>';
+}
+function renderNewsGrid(container, limit){
+  var news = getNews().filter(function(n){return n.published!==false;}).sort(function(a,b){return b.createdAt-a.createdAt;});
+  if(limit) news = news.slice(0, limit);
+  container.innerHTML = news.length ? news.map(newsCardHTML).join("") : '<div class="card empty-note">No stories published yet'+(limit?"":". Use \"Write a story\" to add the first one")+'.</div>';
+}
+function renderNewsView(){ renderNewsGrid($("#newsGrid")); }
+function renderNewsDetail(id){
+  var article = getNews().filter(function(n){return n.id===id;})[0];
+  if(!article){ $("#newsDetail").innerHTML = '<div class="card empty-note">Story not found.</div>'; return; }
+  $("#newsDetail").innerHTML =
+    '<span class="badge badge-upcoming" style="margin-bottom:14px;">'+esc(article.category||"General")+'</span>' +
+    '<h1>'+esc(article.title)+'</h1>' +
+    '<p class="muted">'+esc(article.author||"")+' · '+ new Date(article.createdAt).toLocaleDateString() +'</p>' +
+    (article.imageUrl ? '<img src="'+esc(article.imageUrl)+'" style="border-radius:16px;margin:16px 0;max-height:360px;width:100%;object-fit:cover;">' : "") +
+    '<div style="white-space:pre-wrap;line-height:1.8;font-size:15px;margin-top:10px;">'+esc(article.content||article.excerpt||"")+'</div>';
+}
+
+/* =====================================================================
+   POINTS TABLES  (admin-managed, stored in localStorage)
+   ===================================================================== */
+function getPointsTables(){ return readLS(LS.points, []); }
+function savePointsTables(list){ writeLS(LS.points, list); }
+function renderPointsView(){
+  var tables = getPointsTables();
+  var el = $("#pointsContent");
+  if(!tables.length){ el.innerHTML = '<div class="card empty-note">No points tables added yet.</div>'; return; }
+  el.innerHTML = tables.map(function(t){
+    var rows = (t.rows||[]).slice().sort(function(a,b){return (b.points||0)-(a.points||0);});
+    return '<div class="card" style="padding:20px;margin-bottom:22px;overflow-x:auto;">' +
+      '<h3 style="margin-top:0;">'+esc(t.tournamentName)+' <span class="muted" style="font-size:13px;font-weight:400;">'+esc(t.season||"")+'</span></h3>' +
+      '<table class="points-table"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th><th>T</th><th>NRR</th><th>Pts</th></tr></thead><tbody>' +
+      rows.map(function(r,i){
+        return '<tr><td>'+(i+1)+'</td><td style="font-weight:600;">'+esc(r.team)+'</td><td>'+r.played+'</td><td>'+r.won+'</td><td>'+r.lost+'</td><td>'+r.tied+'</td><td>'+esc(r.nrr)+'</td><td style="font-weight:700;color:var(--orange);">'+r.points+'</td></tr>';
+      }).join("") +
+      '</tbody></table></div>';
+  }).join("");
+}
+
+/* =====================================================================
+   ADMIN GATE (client-side password lock — not real security, see modal copy)
+   ===================================================================== */
+var gateTarget = null;
+function openAdminGate(target){
+  gateTarget = target;
+  $("#gateError").style.display = "none";
+  $("#gatePassword").value = "";
+  $("#gateModal").classList.add("open");
+}
+function closeGate(){ $("#gateModal").classList.remove("open"); }
+function submitGate(){
+  if($("#gatePassword").value === ADMIN_PASSWORD){
+    closeGate();
+    navigate("/admin/" + gateTarget);
+  } else {
+    $("#gateError").style.display = "block";
+  }
+}
+
+/* =====================================================================
+   ADMIN AREA
+   ===================================================================== */
+function renderAdmin(section){
+  var el = $("#adminArea");
+  if(!section){
+    el.innerHTML =
+      '<h2>Admin</h2>' +
+      '<p class="lock-note">This is a lightweight, client-side admin area for the content CricketData\'s API doesn\'t provide (news + points tables) plus the homepage banner text. It is not real server-side authentication — see the Privacy Policy.</p>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:20px;">' +
+        '<div class="card" style="padding:18px;cursor:pointer;" onclick="openAdminGate(\'news\')"><h3 style="margin:0 0 6px;">News</h3><p class="muted" style="font-size:13px;margin:0;">Write, edit, delete stories.</p></div>' +
+        '<div class="card" style="padding:18px;cursor:pointer;" onclick="openAdminGate(\'points\')"><h3 style="margin:0 0 6px;">Points Tables</h3><p class="muted" style="font-size:13px;margin:0;">Manage tournament standings.</p></div>' +
+        '<div class="card" style="padding:18px;cursor:pointer;" onclick="openAdminGate(\'banner\')"><h3 style="margin:0 0 6px;">Homepage Banner</h3><p class="muted" style="font-size:13px;margin:0;">Edit hero headline &amp; text.</p></div>' +
+      '</div>';
+    return;
+  }
+  if(section === "news") renderAdminNews();
+  else if(section === "points") renderAdminPoints();
+  else if(section === "banner") renderAdminBanner();
+}
+function renderAdminNews(){
+  var news = getNews().sort(function(a,b){return b.createdAt-a.createdAt;});
+  $("#adminArea").innerHTML =
+    '<div class="admin-bar"><h2 style="margin:0;">Manage News</h2><button class="btn btn-orange" onclick="openNewsForm()">+ New story</button></div>' +
+    '<div id="adminNewsForm"></div>' +
+    '<div class="card" style="padding:0;overflow-x:auto;">' +
+      '<table class="sc"><thead><tr><th>Title</th><th>Category</th><th>Published</th><th>Featured</th><th></th></tr></thead><tbody>' +
+      (news.length ? news.map(function(n){
+        return '<tr><td>'+esc(n.title)+'</td><td>'+esc(n.category)+'</td><td>'+(n.published!==false?"Yes":"No")+'</td><td>'+(n.featured?"Yes":"No")+'</td>' +
+          '<td style="white-space:nowrap;"><button class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="openNewsForm(\''+esc(n.id)+'\')">Edit</button> ' +
+          '<button class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="deleteNewsItem(\''+esc(n.id)+'\')">Delete</button></td></tr>';
+      }).join("") : '<tr><td colspan="5" class="muted" style="padding:16px;">No stories yet.</td></tr>') +
+      '</tbody></table>' +
+    '</div>';
+}
+function openNewsForm(id){
+  var existing = id ? getNews().filter(function(n){return n.id===id;})[0] : null;
+  var f = existing || {title:"",excerpt:"",content:"",imageUrl:"",category:"General",author:"PitchReport Desk",featured:false,published:true};
+  $("#adminNewsForm").innerHTML =
+    '<div class="card" style="padding:22px;margin-bottom:20px;">' +
+      '<div class="field"><label>Title</label><input id="nf_title" type="text" value="'+esc(f.title)+'"></div>' +
+      '<div class="field"><label>Excerpt</label><input id="nf_excerpt" type="text" value="'+esc(f.excerpt)+'"></div>' +
+      '<div class="field"><label>Content</label><textarea id="nf_content" rows="6">'+esc(f.content)+'</textarea></div>' +
+      '<div class="field"><label>Image URL</label><input id="nf_image" type="url" value="'+esc(f.imageUrl)+'"></div>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;">' +
+        '<div class="field"><label>Category</label><input id="nf_category" type="text" value="'+esc(f.category)+'"></div>' +
+        '<div class="field"><label>Author</label><input id="nf_author" type="text" value="'+esc(f.author)+'"></div>' +
+      '</div>' +
+      '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><input type="checkbox" id="nf_featured" '+(f.featured?"checked":"")+' style="width:auto;"> Featured</label>' +
+      '<label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;"><input type="checkbox" id="nf_published" '+(f.published!==false?"checked":"")+' style="width:auto;"> Published</label>' +
+      '<button class="btn btn-orange" onclick="saveNewsForm('+(existing?"'"+existing.id+"'":"null")+')">Save story</button>' +
+    '</div>';
+}
+function saveNewsForm(id){
+  var list = getNews();
+  var now = Date.now();
+  var existingItem = id ? list.filter(function(n){return n.id===id;})[0] : null;
+  var data = {
+    id: id || uid(),
+    title: $("#nf_title").value || "Untitled",
+    excerpt: $("#nf_excerpt").value,
+    content: $("#nf_content").value,
+    imageUrl: $("#nf_image").value,
+    category: $("#nf_category").value || "General",
+    author: $("#nf_author").value || "PitchReport Desk",
+    featured: $("#nf_featured").checked,
+    published: $("#nf_published").checked,
+    createdAt: existingItem ? existingItem.createdAt : now,
+    updatedAt: now
+  };
+  var idx = -1;
+  for(var i=0;i<list.length;i++){ if(list[i].id===data.id){ idx=i; break; } }
+  if(idx>-1) list[idx] = data; else list.push(data);
+  saveNewsList(list);
+  $("#adminNewsForm").innerHTML = "";
+  renderAdminNews();
+  showToast("Saved", data.title);
+}
+function deleteNewsItem(id){
+  if(!confirm("Delete this story?")) return;
+  saveNewsList(getNews().filter(function(n){return n.id!==id;}));
+  renderAdminNews();
+}
+function renderAdminPoints(){
+  var tables = getPointsTables();
+  $("#adminArea").innerHTML =
+    '<div class="admin-bar"><h2 style="margin:0;">Manage Points Tables</h2><button class="btn btn-orange" onclick="openPointsForm()">+ New table</button></div>' +
+    '<div id="adminPointsForm"></div>' +
+    '<div class="grid" style="grid-template-columns:1fr;">' +
+    (tables.length ? tables.map(function(t){
+      return '<div class="card" style="padding:18px;display:flex;justify-content:space-between;align-items:center;">' +
+        '<div><strong>'+esc(t.tournamentName)+'</strong> <span class="muted">'+esc(t.season||"")+'</span> <span class="muted">· '+(t.rows||[]).length+' teams</span></div>' +
+        '<div><button class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="openPointsForm(\''+esc(t.id)+'\')">Edit</button> ' +
+        '<button class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="deletePointsTableItem(\''+esc(t.id)+'\')">Delete</button></div>' +
+      '</div>';
+    }).join("") : '<div class="card empty-note">No tables yet.</div>') +
+    '</div>';
+}
+function openPointsForm(id){
+  var existing = id ? getPointsTables().filter(function(t){return t.id===id;})[0] : null;
+  var t = existing || {tournamentName:"",season:"",rows:[]};
+  window._pointsRows = (t.rows||[]).slice();
+  $("#adminPointsForm").innerHTML =
+    '<div class="card" style="padding:22px;margin-bottom:20px;">' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;">' +
+        '<div class="field"><label>Tournament name</label><input id="pf_name" type="text" value="'+esc(t.tournamentName)+'" placeholder="e.g. IPL 2026"></div>' +
+        '<div class="field"><label>Season</label><input id="pf_season" type="text" value="'+esc(t.season)+'"></div>' +
+      '</div>' +
+      '<div id="pf_rows"></div>' +
+      '<button class="btn btn-outline" style="margin:10px 0 18px;" onclick="addPointsRow()">+ Add team row</button><br>' +
+      '<button class="btn btn-orange" onclick="savePointsForm('+(existing?"'"+existing.id+"'":"null")+')">Save table</button>' +
+    '</div>';
+  renderPointsRows();
+}
+function addPointsRow(){
+  window._pointsRows.push({team:"",played:0,won:0,lost:0,tied:0,nrr:"0.000",points:0});
+  renderPointsRows();
+}
+function removePointsRow(i){ window._pointsRows.splice(i,1); renderPointsRows(); }
+function renderPointsRows(){
+  $("#pf_rows").innerHTML = window._pointsRows.map(function(r,i){
+    return '<div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr 1fr 1fr 1fr auto;gap:6px;align-items:end;margin-bottom:8px;">' +
+      labelInput("Team", "pr_team_"+i, r.team) +
+      numInput("P","pr_p_"+i,r.played) + numInput("W","pr_w_"+i,r.won) + numInput("L","pr_l_"+i,r.lost) + numInput("T","pr_t_"+i,r.tied) +
+      labelInput("NRR","pr_nrr_"+i,r.nrr) + numInput("Pts","pr_pts_"+i,r.points) +
+      '<button class="mini-btn" style="align-self:end;" onclick="removePointsRow('+i+')">✕</button>' +
+    '</div>';
+  }).join("");
+}
+function labelInput(l,id,val){ return '<div><label>'+l+'</label><input type="text" id="'+id+'" value="'+esc(val)+'"></div>'; }
+function numInput(l,id,val){ return '<div><label>'+l+'</label><input type="number" id="'+id+'" value="'+(val||0)+'"></div>'; }
+function savePointsForm(id){
+  var rows = window._pointsRows.map(function(r,i){
+    return {
+      team: $("#pr_team_"+i).value, played:+$("#pr_p_"+i).value, won:+$("#pr_w_"+i).value,
+      lost:+$("#pr_l_"+i).value, tied:+$("#pr_t_"+i).value, nrr:$("#pr_nrr_"+i).value, points:+$("#pr_pts_"+i).value
+    };
+  });
+  var list = getPointsTables();
+  var data = { id: id || uid(), tournamentName: $("#pf_name").value || "Untitled Tournament", season: $("#pf_season").value, rows: rows, updatedAt: Date.now() };
+  var idx = -1;
+  for(var i=0;i<list.length;i++){ if(list[i].id===data.id){ idx=i; break; } }
+  if(idx>-1) list[idx] = data; else list.push(data);
+  savePointsTables(list);
+  renderAdminPoints();
+  showToast("Saved", data.tournamentName);
+}
+function deletePointsTableItem(id){
+  if(!confirm("Delete this table?")) return;
+  savePointsTables(getPointsTables().filter(function(t){return t.id!==id;}));
+  renderAdminPoints();
+}
+function renderAdminBanner(){
+  var b = readLS(LS.banner, {headline:"Every Run. Every Wicket. Every Match.", subheadline:"Live scores, schedules, full scorecards, and stats — pulled straight from the pitch, updated automatically."});
+  $("#adminArea").innerHTML =
+    '<h2>Homepage Banner</h2>' +
+    '<div class="card" style="padding:22px;max-width:560px;">' +
+      '<div class="field"><label>Headline</label><input id="bn_headline" type="text" value="'+esc(b.headline)+'"></div>' +
+      '<div class="field"><label>Subheadline</label><textarea id="bn_sub" rows="3">'+esc(b.subheadline)+'</textarea></div>' +
+      '<button class="btn btn-orange" onclick="saveBannerForm()">Save banner</button>' +
+    '</div>';
+}
+function saveBannerForm(){
+  writeLS(LS.banner, { headline: $("#bn_headline").value, subheadline: $("#bn_sub").value });
+  showToast("Saved", "Homepage banner updated");
+}
+
+/* =====================================================================
+   SEARCH
+   ===================================================================== */
+function doSearch(q){
+  if(!q || !q.trim()) return;
+  navigate("/search/" + encodeURIComponent(q.trim()));
+}
+function renderSearch(q){
+  var decoded = decodeURIComponent(q);
+  $("#searchHeading").textContent = 'Search results for "' + decoded + '"';
+  $("#searchResults").innerHTML = skeletonCards(3);
+
+  Promise.all([
+    getAllMatches(0).catch(function(){return {data:[]};}),
+    searchPlayersApi(decoded).catch(function(){return {data:[]};}),
+    getSeriesList(decoded).catch(function(){return {data:[]};})
+  ]).then(function(res){
+    var matches = (res[0].data||[]).filter(function(m){ return (m.name||"").toLowerCase().indexOf(decoded.toLowerCase())>-1 || (m.teams||[]).some(function(t){return t.toLowerCase().indexOf(decoded.toLowerCase())>-1;}); });
+    var players = res[1].data || [];
+    var series = res[2].data || [];
+    var html = "";
+    html += '<h3>Matches ('+matches.length+')</h3><div class="grid" style="margin-bottom:28px;">' + (matches.length? matches.slice(0,6).map(matchCardHTML).join("") : '<div class="card empty-note">No matches found.</div>') + '</div>';
+    html += '<h3>Players ('+players.length+')</h3><div class="grid" style="margin-bottom:28px;">' + (players.length ? players.slice(0,6).map(function(p){
+      return '<div class="card match-card in" style="cursor:pointer;" onclick="navigate(\'/player/'+esc(p.id)+'\')"><div style="display:flex;align-items:center;gap:12px;"><span class="team-logo" style="width:40px;height:40px;">'+esc((p.name||"?").slice(0,2).toUpperCase())+'</span><div><div style="font-weight:600;">'+esc(p.name)+'</div><div class="muted" style="font-size:12px;">'+esc(p.country||"")+'</div></div></div></div>';
+    }).join("") : '<div class="card empty-note">No players found.</div>') + '</div>';
+    html += '<h3>Series ('+series.length+')</h3><div class="grid">' + (series.length ? series.slice(0,6).map(function(s){
+      return '<div class="card" style="padding:18px;"><div style="font-weight:600;">'+esc(s.name)+'</div><div class="muted" style="font-size:12px;">'+esc(s.startDate||"")+' – '+esc(s.endDate||"")+'</div></div>';
+    }).join("") : '<div class="card empty-note">No series found.</div>') + '</div>';
+    $("#searchResults").innerHTML = html;
+    fadeInCards($("#searchResults"));
+  });
+}
+
+/* =====================================================================
+   ROUTER
+   ===================================================================== */
+function currentRoute(){ return (location.hash || "#/").slice(1) || "/"; }
+function navigate(path){ location.hash = "#" + path; }
+
+function setActiveNav(path){
+  $all("nav.links a").forEach(function(a){ a.classList.toggle("active", a.dataset.nav===path); });
+}
+
+function viewId(base){ return base === "/" ? "view-home" : "view-" + base.slice(1); }
+function handleRoute(){
+  var path = currentRoute();
+  var parts = path.split("/").filter(Boolean);
+  var base = "/" + (parts[0]||"");
+  window.scrollTo({top:0, behavior:"instant"});
+
+  $all(".view").forEach(function(v){ v.classList.remove("active"); });
+
+  if(base === "/match" && parts[1]){
+    document.getElementById("view-match").classList.add("active");
+    renderMatchDetail(parts[1]);
+  } else if(base === "/player" && parts[1]){
+    document.getElementById("view-player").classList.add("active");
+    renderPlayerDetail(parts[1]);
+  } else if(base === "/team" && parts[1]){
+    document.getElementById("view-team").classList.add("active");
+    renderTeamDetail(parts[1]);
+  } else if(base === "/newsdetail" && parts[1]){
+    document.getElementById("view-newsdetail").classList.add("active");
+    renderNewsDetail(parts[1]);
+  } else if(base === "/search" && parts[1]){
+    document.getElementById("view-search").classList.add("active");
+    renderSearch(parts[1]);
+  } else if(base === "/admin"){
+    document.getElementById("view-admin").classList.add("active");
+    renderAdmin(parts[1]);
+  } else if(document.getElementById(viewId(base))){
+    document.getElementById(viewId(base)).classList.add("active");
+    setActiveNav(base);
+    if(base === "/") renderHome();
+    else if(base === "/live") renderLive();
+    else if(base === "/schedule") renderSchedule();
+    else if(base === "/points") renderPointsView();
+    else if(base === "/players") renderPlayersView();
+    else if(base === "/teams") renderTeamsView();
+    else if(base === "/news") renderNewsView();
+  } else {
+    document.getElementById("view-home").classList.add("active");
+    setActiveNav("/");
+    renderHome();
+  }
+}
+window.addEventListener("hashchange", handleRoute);
+window.addEventListener("DOMContentLoaded", function(){
+  $("#yr").textContent = new Date().getFullYear();
+  handleRoute();
+});
+</script>
+</body>
+</html>
